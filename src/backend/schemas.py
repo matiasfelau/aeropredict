@@ -2,10 +2,15 @@
 Schemas Pydantic para validación de request/response en endpoints.
 """
 
-from datetime import datetime
-from typing import Optional
+from datetime import UTC, date, datetime
+from typing import Annotated, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+# La base guarda la hora UTC sin zona; se la agrega para que el navegador la convierta bien.
+FechaUTC = Annotated[
+    datetime, AfterValidator(lambda fecha: fecha if fecha.tzinfo else fecha.replace(tzinfo=UTC))
+]
 
 
 # ============================================================================
@@ -26,19 +31,6 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int  # segundos
-
-
-class UsuarioResponse(BaseModel):
-    """Response de usuario (sin password)."""
-
-    id: int
-    username: str
-    email: str
-    activo: bool
-    creado_en: datetime
-
-    class Config:
-        from_attributes = True
 
 
 # ============================================================================
@@ -63,30 +55,14 @@ class RutaBase(BaseModel):
     factor_ocupacion: float = Field(..., ge=0, le=1.05)
 
 
-class RutaCreate(RutaBase):
-    """Request para crear ruta (POST)."""
-
-    pass
-
-
-class RutaUpdate(BaseModel):
-    """Request para actualizar ruta (PATCH)."""
-
-    pasajeros: Optional[int] = None
-    asientos: Optional[int] = None
-    vuelos: Optional[int] = None
-    factor_ocupacion: Optional[float] = None
-
-
 class RutaResponse(RutaBase):
     """Response de ruta desde GET."""
 
     id: int
-    creado_en: datetime
-    actualizado_en: datetime
+    creado_en: FechaUTC
+    actualizado_en: FechaUTC
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ============================================================================
@@ -109,15 +85,14 @@ class RutaAerolineaResponse(RutaAerolineaBase):
 
     id: int
     ruta_id: int
-    creado_en: datetime
-    actualizado_en: datetime
+    creado_en: FechaUTC
+    actualizado_en: FechaUTC
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class RutaConAerolineas(RutaResponse):
-    """Response de ruta con sus desglos por aerolínea."""
+    """Response de ruta con sus desglose por aerolínea."""
 
     rutas_aerolinea: list[RutaAerolineaResponse] = []
 
@@ -143,11 +118,10 @@ class AeropuertoResponse(AeropuertoBase):
     """Response de aeropuerto."""
 
     id: int
-    creado_en: datetime
-    actualizado_en: datetime
+    creado_en: FechaUTC
+    actualizado_en: FechaUTC
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ============================================================================
@@ -207,19 +181,17 @@ class ParticipacionAerolinea(BaseModel):
 
 
 class ReporteCalidadResponse(BaseModel):
-    """Response de reporte de calidad del pipeline."""
+    """Registro de una carga de datos."""
 
     id: int
-    fecha_generacion: datetime
+    fecha_generacion: FechaUTC
     total_registros: int
-    total_descartados: int
     rutas_unicas: int
     aerolineas_unicas: int
-    periodo_inicio: Optional[str] = None
-    periodo_fin: Optional[str] = None
+    periodo_inicio: Optional[date] = None
+    periodo_fin: Optional[date] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ============================================================================
@@ -245,7 +217,7 @@ class DataLoadResponse(BaseModel):
     """Response de carga/recarga de datos."""
 
     exitoso: bool
-    timestamp: datetime
+    timestamp: FechaUTC
     rutas_nuevas: int
     rutas_actualizadas: int
     aeropuertos_nuevos: int
@@ -256,7 +228,7 @@ class DataLoadResponse(BaseModel):
 class SyncMetadataResponse(BaseModel):
     """Metadata del último sync con el pipeline."""
 
-    ultimo_sync: Optional[datetime]
+    ultimo_sync: Optional[FechaUTC]
     rutas_totales: int
     aeropuertos_totales: int
     reporte_calidad_mas_reciente: Optional[ReporteCalidadResponse]
@@ -301,6 +273,15 @@ class OcupacionResponse(BaseModel):
     recomendacion: str
 
 
+class MetricasReferencia(BaseModel):
+    """Métricas de la regla simple con la que se compara el modelo."""
+
+    mae: float
+    rmse: float
+    mape: float
+    r2: float
+
+
 class ModelMetricasResponse(BaseModel):
     """Response con las métricas técnicas del modelo entrenado."""
 
@@ -312,7 +293,7 @@ class ModelMetricasResponse(BaseModel):
     rmse: float
     mape: float
     r2: float
+    referencia: MetricasReferencia
     fecha_entrenamiento: str
     variables_usadas: list[str]
     tiempo_entrenamiento_seg: float
-

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..auth import authenticate_usuario, create_access_token
+from ..config import settings
 from ..database import get_db
 from ..schemas import LoginRequest, TokenResponse
 
@@ -18,7 +19,7 @@ router = APIRouter()
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(
+def login(
     request: LoginRequest,
     db: Annotated[Session, Depends(get_db)],
 ):
@@ -42,10 +43,9 @@ async def login(
             detail="Credenciales inválidas",
         )
 
-    # Crear token
-    access_token = create_access_token(data={"sub": usuario.username})
+    access_token = create_access_token(usuario.username)
 
     return TokenResponse(
         access_token=access_token,
-        expires_in=30 * 60,  # 30 minutos en segundos
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )

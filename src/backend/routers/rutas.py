@@ -4,25 +4,27 @@ Router de rutas aéreas.
 Endpoints:
 - GET /api/rutas — listar rutas con paginación
 - GET /api/rutas/{id} — obtener detalle de ruta
-- GET /api/rutas/buscar — búsqueda avanzada con filtros
+- GET /api/rutas/buscar/avanzada — búsqueda avanzada con filtros
 - GET /api/rutas/ruta/{nombre_ruta} — búsqueda por nombre de ruta
 """
 
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Ruta
+from ..models import Ruta, RutaAerolinea
 from ..schemas import RutaResponse, RutaConAerolineas, PaginatedResponse
 
 router = APIRouter()
 
+# Sin un orden fijo la base puede repetir o saltear filas entre una página y otra.
+ORDEN = (Ruta.anio.desc(), Ruta.mes.desc(), Ruta.pasajeros.desc(), Ruta.id)
+
 
 @router.get("", response_model=PaginatedResponse)
-async def listar_rutas(
+def listar_rutas(
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -38,7 +40,7 @@ async def listar_rutas(
         PaginatedResponse con total, limit, offset e items
     """
     total = db.query(Ruta).count()
-    items = db.query(Ruta).offset(offset).limit(limit).all()
+    items = db.query(Ruta).order_by(*ORDEN).offset(offset).limit(limit).all()
 
     return PaginatedResponse(
         total=total,
@@ -49,12 +51,12 @@ async def listar_rutas(
 
 
 @router.get("/{ruta_id}", response_model=RutaConAerolineas)
-async def obtener_ruta(
+def obtener_ruta(
     ruta_id: int,
     db: Annotated[Session, Depends(get_db)],
 ):
     """
-    Obtiene los detalles de una ruta incluyendo sus desglos por aerolínea.
+    Obtiene los detalles de una ruta incluyendo sus desglose por aerolínea.
 
     Args:
         ruta_id: ID de la ruta
@@ -77,7 +79,7 @@ async def obtener_ruta(
 
 
 @router.get("/buscar/avanzada", response_model=PaginatedResponse)
-async def buscar_rutas_avanzada(
+def buscar_rutas_avanzada(
     db: Annotated[Session, Depends(get_db)],
     anio: Optional[int] = Query(None, ge=2017),
     mes: Optional[int] = Query(None, ge=1, le=12),
@@ -126,14 +128,13 @@ async def buscar_rutas_avanzada(
     if factor_max is not None:
         query = query.filter(Ruta.factor_ocupacion <= factor_max)
 
-    # Filtro por aerolínea (requiere join con RutaAerolinea)
     if aerolinea:
-        query = query.join(Ruta.rutas_aerolinea).filter(
-            Ruta.rutas_aerolinea.any(Ruta.rutas_aerolinea.ilike(f"%{aerolinea}%"))
+        query = query.filter(
+            Ruta.rutas_aerolinea.any(RutaAerolinea.aerolinea.ilike(f"%{aerolinea}%"))
         )
 
     total = query.count()
-    items = query.offset(offset).limit(limit).all()
+    items = query.order_by(*ORDEN).offset(offset).limit(limit).all()
 
     return PaginatedResponse(
         total=total,
@@ -144,7 +145,7 @@ async def buscar_rutas_avanzada(
 
 
 @router.get("/ruta/{nombre_ruta}", response_model=PaginatedResponse)
-async def buscar_por_nombre_ruta(
+def buscar_por_nombre_ruta(
     nombre_ruta: str,
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(20, ge=1, le=100),
@@ -164,7 +165,7 @@ async def buscar_por_nombre_ruta(
     """
     query = db.query(Ruta).filter(Ruta.ruta.ilike(f"%{nombre_ruta}%"))
     total = query.count()
-    items = query.offset(offset).limit(limit).all()
+    items = query.order_by(*ORDEN).offset(offset).limit(limit).all()
 
     return PaginatedResponse(
         total=total,

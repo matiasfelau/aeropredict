@@ -1,4 +1,4 @@
-"""Tests de las reglas de limpieza (una por regla del brief)."""
+"""Tests de las reglas de limpieza (una por regla)."""
 
 import pandas as pd
 import pytest

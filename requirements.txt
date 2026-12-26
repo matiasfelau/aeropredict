@@ -1,9 +1,11 @@
-# Módulo de datos AeroPredict
-pandas>=2.0
-pyarrow>=14.0      # escritura/lectura de Parquet
-requests>=2.31     # descarga de los CSV de origen
-matplotlib>=3.7    # gráficos del EDA
-jupyter>=1.0       # notebooks/01_eda.ipynb
-pytest>=8.0        # tests/
-huggingface_hub>=0.19.0
-
+bcrypt==5.1.0
+fastapi==0.168.5
+joblib==1.6.0
+numpy==2.5.5
+pandas==3.1.2
+psycopg[binary]==3.3.11
+pydantic-settings==2.16.4
+PyJWT==2.15.1
+scikit-learn==1.10.0
+SQLAlchemy==2.1.10
+uvicorn==0.58.0

@@ -10,10 +10,9 @@ Endpoints:
 """
 
 from typing import Annotated, Optional
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import desc, func
+from sqlalchemy import and_, desc, func, or_
 from sqlalchemy.orm import Session
 
 from ..config import settings
@@ -32,7 +31,7 @@ router = APIRouter()
 
 
 @router.get("/ocupacion", response_model=PaginatedResponse)
-async def reportar_ocupacion(
+def reportar_ocupacion(
     db: Annotated[Session, Depends(get_db)],
     anio: int = Query(..., ge=2017),
     mes: int = Query(..., ge=1, le=12),
@@ -56,7 +55,7 @@ async def reportar_ocupacion(
     )
 
     total = query.count()
-    items = query.offset(offset).limit(limit).all()
+    items = query.order_by(desc(Ruta.pasajeros), Ruta.id).offset(offset).limit(limit).all()
 
     ocupaciones = [
         OcupacionPorRuta(
@@ -80,24 +79,33 @@ async def reportar_ocupacion(
 
 
 @router.get("/tendencias", response_model=list[TendenciaRuta])
-async def obtener_tendencias(
+def obtener_tendencias(
     db: Annotated[Session, Depends(get_db)],
     ruta: str = Query(..., min_length=1),
     meses: int = Query(12, ge=1, le=60),
 ):
     """
-    Obtiene la tendencia de una ruta en los últimos N meses.
+    Evolución mensual de una ruta en los últimos N meses con datos.
+
+    La búsqueda es parcial: si el texto coincide con varias rutas, cada mes suma los
+    pasajeros y asientos de todas ellas.
 
     Query params:
-    - ruta: Nombre de la ruta (requerido)
+    - ruta: Nombre de la ruta o parte de él (requerido)
     - meses: Número de meses a consultar (default 12, max 60)
 
     Returns:
         Lista de TendenciaRuta ordenada cronológicamente
     """
     items = (
-        db.query(Ruta)
+        db.query(
+            Ruta.anio,
+            Ruta.mes,
+            func.sum(Ruta.pasajeros).label("pasajeros"),
+            func.sum(Ruta.asientos).label("asientos"),
+        )
         .filter(Ruta.ruta.ilike(f"%{ruta}%"))
+        .group_by(Ruta.anio, Ruta.mes)
         .order_by(desc(Ruta.anio), desc(Ruta.mes))
         .limit(meses)
         .all()
@@ -109,28 +117,26 @@ async def obtener_tendencias(
             detail=f"No se encontraron datos para la ruta '{ruta}'",
         )
 
-    tendencias = [
+    return [
         TendenciaRuta(
             anio=item.anio,
             mes=item.mes,
-            factor_ocupacion=item.factor_ocupacion,
+            factor_ocupacion=item.pasajeros / item.asientos if item.asientos else 0,
             pasajeros=item.pasajeros,
             asientos=item.asientos,
         )
-        for item in reversed(items)  # Orden cronológico ascendente
+        for item in reversed(items)
     ]
-
-    return tendencias
 
 
 @router.get("/alertas", response_model=list[AlertaOcupacion])
-async def obtener_alertas(
+def obtener_alertas(
     db: Annotated[Session, Depends(get_db)],
     limite: int = Query(100, ge=1, le=1000),
 ):
     """
-    Retorna rutas con ocupación baja (< UMBRAL_BAJA_OCUPACION) o
-    elevada (> UMBRAL_OCUPACION_ELEVADA).
+    Rutas del último mes cargado con ocupación baja (< UMBRAL_BAJA_OCUPACION) o
+    elevada (>= UMBRAL_OCUPACION_ELEVADA).
 
     Query params:
     - limite: Número máximo de alertas a retornar (default 100)
@@ -138,51 +144,44 @@ async def obtener_alertas(
     Returns:
         Lista de AlertaOcupacion ordenada por factor de ocupación
     """
-    # Rutas con ocupación baja
-    bajas = db.query(Ruta).filter(
-        Ruta.factor_ocupacion < settings.UMBRAL_BAJA_OCUPACION
-    ).all()
+    ultimo = db.query(Ruta.anio, Ruta.mes).order_by(desc(Ruta.anio), desc(Ruta.mes)).first()
+    if ultimo is None:
+        return []
 
-    # Rutas con ocupación elevada
-    elevadas = db.query(Ruta).filter(
-        Ruta.factor_ocupacion > settings.UMBRAL_OCUPACION_ELEVADA
-    ).all()
+    baja = Ruta.factor_ocupacion < settings.UMBRAL_BAJA_OCUPACION
+    elevada = Ruta.factor_ocupacion >= settings.UMBRAL_OCUPACION_ELEVADA
+    items = (
+        db.query(Ruta)
+        .filter(and_(Ruta.anio == ultimo.anio, Ruta.mes == ultimo.mes), or_(baja, elevada))
+        .order_by(Ruta.factor_ocupacion, Ruta.id)
+        .limit(limite)
+        .all()
+    )
 
     alertas = []
-
-    for item in bajas:
+    for item in items:
+        es_baja = item.factor_ocupacion < settings.UMBRAL_BAJA_OCUPACION
         alertas.append(
             AlertaOcupacion(
                 ruta=item.ruta,
-                tipo="baja",
+                tipo="baja" if es_baja else "elevada",
                 factor_ocupacion=item.factor_ocupacion,
-                umbral=settings.UMBRAL_BAJA_OCUPACION,
+                umbral=(
+                    settings.UMBRAL_BAJA_OCUPACION
+                    if es_baja
+                    else settings.UMBRAL_OCUPACION_ELEVADA
+                ),
                 anio=item.anio,
                 mes=item.mes,
             )
         )
-
-    for item in elevadas:
-        alertas.append(
-            AlertaOcupacion(
-                ruta=item.ruta,
-                tipo="elevada",
-                factor_ocupacion=item.factor_ocupacion,
-                umbral=settings.UMBRAL_OCUPACION_ELEVADA,
-                anio=item.anio,
-                mes=item.mes,
-            )
-        )
-
-    # Ordenar y limitar
-    alertas = sorted(alertas, key=lambda x: x.factor_ocupacion)
-    return alertas[:limite]
+    return alertas
 
 
 @router.get("/top-rutas", response_model=list[RutaTopTrafic])
-async def obtener_top_rutas(
+def obtener_top_rutas(
     db: Annotated[Session, Depends(get_db)],
-    periodo: str = Query("mes", regex="^(mes|anio)$"),
+    periodo: str = Query("mes", pattern="^(mes|anio)$"),
     anio: Optional[int] = Query(None, ge=2017),
     mes: Optional[int] = Query(None, ge=1, le=12),
     limit: int = Query(10, ge=1, le=100),
@@ -202,7 +201,7 @@ async def obtener_top_rutas(
     query = db.query(
         Ruta.ruta,
         func.sum(Ruta.pasajeros).label("pasajeros_total"),
-        func.avg(Ruta.factor_ocupacion).label("factor_ocupacion_promedio"),
+        func.sum(Ruta.asientos).label("asientos_total"),
     ).group_by(Ruta.ruta)
 
     if periodo == "mes":
@@ -229,8 +228,10 @@ async def obtener_top_rutas(
     top_rutas = [
         RutaTopTrafic(
             ruta=item.ruta,
-            pasajeros_total=int(item.pasajeros_total),
-            factor_ocupacion_promedio=float(item.factor_ocupacion_promedio),
+            pasajeros_total=item.pasajeros_total,
+            factor_ocupacion_promedio=(
+                item.pasajeros_total / item.asientos_total if item.asientos_total else 0
+            ),
         )
         for item in items
     ]
@@ -239,7 +240,7 @@ async def obtener_top_rutas(
 
 
 @router.get("/aerolineas", response_model=list[ParticipacionAerolinea])
-async def obtener_participacion_aerolineas(
+def obtener_participacion_aerolineas(
     db: Annotated[Session, Depends(get_db)],
     anio: int = Query(..., ge=2017),
     limit: int = Query(20, ge=1, le=100),
@@ -254,58 +255,37 @@ async def obtener_participacion_aerolineas(
     Returns:
         Lista de ParticipacionAerolinea ordenada por pasajeros totales
     """
-    # Obtener todas las rutas del año
-    rutas_anio = db.query(Ruta).filter(Ruta.anio == anio).all()
+    total_pasajeros = db.query(func.sum(Ruta.pasajeros)).filter(Ruta.anio == anio).scalar()
 
-    if not rutas_anio:
+    if total_pasajeros is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"No se encontraron datos para el año {anio}",
         )
 
-    # Total de pasajeros en el año
-    total_pasajeros = sum(r.pasajeros for r in rutas_anio)
-
-    # Agregación por aerolínea
-    aerolineas_data = {}
-    for ruta in rutas_anio:
-        for ruta_aero in ruta.rutas_aerolinea:
-            aero = ruta_aero.aerolinea
-            if aero not in aerolineas_data:
-                aerolineas_data[aero] = {
-                    "pasajeros": 0,
-                    "vuelos": 0,
-                    "factors": [],
-                }
-            aerolineas_data[aero]["pasajeros"] += ruta_aero.pasajeros
-            aerolineas_data[aero]["vuelos"] += ruta_aero.vuelos
-            aerolineas_data[aero]["factors"].append(ruta_aero.factor_ocupacion)
-
-    # Construir response
-    participaciones = [
-        ParticipacionAerolinea(
-            aerolinea=aero,
-            pasajeros_total=data["pasajeros"],
-            vuelos_total=data["vuelos"],
-            factor_ocupacion_promedio=(
-                sum(data["factors"]) / len(data["factors"])
-                if data["factors"]
-                else 0
-            ),
-            porcentaje_mercado=(
-                (data["pasajeros"] / total_pasajeros * 100)
-                if total_pasajeros > 0
-                else 0
-            ),
+    pasajeros = func.sum(RutaAerolinea.pasajeros)
+    items = (
+        db.query(
+            RutaAerolinea.aerolinea,
+            pasajeros.label("pasajeros"),
+            func.sum(RutaAerolinea.asientos).label("asientos"),
+            func.sum(RutaAerolinea.vuelos).label("vuelos"),
         )
-        for aero, data in aerolineas_data.items()
+        .join(RutaAerolinea.ruta)
+        .filter(Ruta.anio == anio)
+        .group_by(RutaAerolinea.aerolinea)
+        .order_by(desc(pasajeros), RutaAerolinea.aerolinea)
+        .limit(limit)
+        .all()
+    )
+
+    return [
+        ParticipacionAerolinea(
+            aerolinea=item.aerolinea,
+            pasajeros_total=item.pasajeros,
+            vuelos_total=item.vuelos,
+            factor_ocupacion_promedio=item.pasajeros / item.asientos if item.asientos else 0,
+            porcentaje_mercado=item.pasajeros / total_pasajeros * 100 if total_pasajeros else 0,
+        )
+        for item in items
     ]
-
-    # Ordenar por pasajeros y limitar
-    participaciones = sorted(
-        participaciones,
-        key=lambda x: x.pasajeros_total,
-        reverse=True,
-    )[:limit]
-
-    return participaciones

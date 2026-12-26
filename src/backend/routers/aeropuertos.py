@@ -4,7 +4,7 @@ Router de aeropuertos.
 Endpoints:
 - GET /api/aeropuertos — listar aeropuertos
 - GET /api/aeropuertos/{codigo_oaci} — obtener detalle de aeropuerto
-- GET /api/aeropuertos/buscar — búsqueda avanzada de aeropuertos
+- GET /api/aeropuertos/buscar/avanzada — búsqueda avanzada de aeropuertos
 """
 
 from typing import Annotated, Optional
@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 @router.get("", response_model=PaginatedResponse)
-async def listar_aeropuertos(
+def listar_aeropuertos(
     db: Annotated[Session, Depends(get_db)],
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -36,7 +36,7 @@ async def listar_aeropuertos(
         PaginatedResponse con total, limit, offset e items
     """
     total = db.query(Aeropuerto).count()
-    items = db.query(Aeropuerto).offset(offset).limit(limit).all()
+    items = db.query(Aeropuerto).order_by(Aeropuerto.nombre).offset(offset).limit(limit).all()
 
     return PaginatedResponse(
         total=total,
@@ -47,7 +47,7 @@ async def listar_aeropuertos(
 
 
 @router.get("/{codigo_oaci}", response_model=AeropuertoResponse)
-async def obtener_aeropuerto(
+def obtener_aeropuerto(
     codigo_oaci: str,
     db: Annotated[Session, Depends(get_db)],
 ):
@@ -82,7 +82,7 @@ async def obtener_aeropuerto(
 
 
 @router.get("/buscar/avanzada", response_model=PaginatedResponse)
-async def buscar_aeropuertos_avanzada(
+def buscar_aeropuertos_avanzada(
     db: Annotated[Session, Depends(get_db)],
     nombre: Optional[str] = Query(None),
     localidad: Optional[str] = Query(None),
@@ -113,7 +113,7 @@ async def buscar_aeropuertos_avanzada(
         query = query.filter(Aeropuerto.provincia.ilike(f"%{provincia}%"))
 
     total = query.count()
-    items = query.offset(offset).limit(limit).all()
+    items = query.order_by(Aeropuerto.nombre).offset(offset).limit(limit).all()
 
     return PaginatedResponse(
         total=total,

@@ -93,7 +93,16 @@ def test_obtener_tendencias(client, db, rutas_variadas):
     )
     assert response.status_code == 200
     data = response.json()
-    assert len(data) > 0
+    assert [(t["mes"], t["pasajeros"]) for t in data] == [(8, 750), (9, 750), (10, 800)]
+
+
+def test_tendencias_suma_las_rutas_que_coinciden(client, rutas_variadas):
+    """Test: cada mes aparece una sola vez, con el total de las rutas encontradas."""
+    data = client.get("/api/reportes/tendencias?ruta=Buenos Aires&meses=12").json()
+
+    assert len(data) == 1
+    assert data[0]["pasajeros"] == 1850
+    assert data[0]["factor_ocupacion"] == pytest.approx(1850 / 2500)
 
 
 def test_obtener_tendencias_ruta_no_existe(client):
@@ -171,7 +180,8 @@ def test_participacion_aerolineas(client, db, rutas_variadas):
     response = client.get("/api/reportes/aerolineas?anio=2023&limit=10")
     assert response.status_code == 200
     data = response.json()
-    assert len(data) > 0
+    assert [a["aerolinea"] for a in data] == ["Aerolineas", "LATAM"]
+    assert data[0]["porcentaje_mercado"] == pytest.approx(400 / 1850 * 100)
 
 
 def test_participacion_aerolineas_sin_anio(client):

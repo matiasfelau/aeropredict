@@ -3,7 +3,7 @@ Tests para endpoints de rutas.
 """
 
 import pytest
-from src.backend.models import Ruta
+from src.backend.models import Ruta, RutaAerolinea
 
 
 @pytest.fixture
@@ -103,3 +103,23 @@ def test_buscar_por_nombre_ruta(client, rutas_test):
     data = response.json()
     assert data["total"] == 1
     assert data["items"][0]["ruta"] == "Buenos Aires - Bariloche"
+
+
+def test_buscar_rutas_por_aerolinea(client, db, rutas_test):
+    """Test: búsqueda avanzada por aerolínea."""
+    db.add(
+        RutaAerolinea(
+            ruta_id=rutas_test[1].id,
+            aerolinea="Aerolíneas Argentinas",
+            pasajeros=300,
+            asientos=400,
+            vuelos=8,
+            factor_ocupacion=0.75,
+        )
+    )
+    db.commit()
+
+    response = client.get("/api/rutas/buscar/avanzada?aerolinea=argentinas")
+
+    assert response.status_code == 200
+    assert [item["ruta"] for item in response.json()["items"]] == ["Buenos Aires - Mendoza"]

@@ -1,9 +1,8 @@
 """Configuración central del módulo de datos de AeroPredict.
 
-Único lugar para: rutas del proyecto, URLs de descarga, nombres de columnas
-esperados (sección 3 del brief) y los umbrales/niveles acordados con diseño
-(sección 6). Backend y el equipo de IA consumen estas mismas constantes, así
-que cualquier cambio de criterio se hace acá y en ningún otro lado.
+Único lugar para las rutas del proyecto, las URLs de descarga, los nombres de
+columnas y los umbrales de negocio. El pipeline, el modelo y el backend usan estas
+mismas constantes, así que cualquier cambio de criterio se hace acá.
 """
 
 from __future__ import annotations
@@ -54,7 +53,7 @@ SALIDA_AEROPUERTOS = PROCESSED_DIR / "aeropuertos_limpio.csv"             # 5.4
 SALIDA_REPORTE = REPORTS_DIR / "calidad_datos.md"                         # 5.5
 
 # --------------------------------------------------------------------------- #
-# Esquema esperado del archivo principal (sección 3 del brief)
+# Esquema esperado del archivo principal
 # --------------------------------------------------------------------------- #
 COL_FECHA = "indice_tiempo"
 COL_CLASIFICACION = "clasificacion_vuelo"
@@ -111,14 +110,14 @@ COLUMNAS_STRIP = [        # solo trim/colapsar espacios (no tocar mayúsculas)
 ]
 COLUMNAS_NUMERICAS = [COL_PASAJEROS, COL_ASIENTOS, COL_VUELOS]
 
-# Columnas derivadas (sección 3: 12 directas + 4 derivadas)
+# Columnas derivadas (12 directas + 4 derivadas)
 COL_ANIO = "anio"
 COL_MES = "mes"
 COL_RUTA = "ruta"
 COL_FACTOR = "factor_ocupacion"
 
 # --------------------------------------------------------------------------- #
-# Reglas de validación / limpieza (sección 4)
+# Reglas de validación / limpieza
 # --------------------------------------------------------------------------- #
 ANIO_MIN = 2017          # regla 1: descartar fechas anteriores
 ANIO_MAX: int | None = None  # None => año actual en tiempo de ejecución
@@ -130,7 +129,7 @@ VALORES_AEROLINEA_NO_COMERCIAL = {"", "0", "0.0", "nan", "none", "null"}
 FACTOR_MAX_VALIDO = 1.05  # regla 7 y criterio de aceptación: factor en [0, 1.05]
 
 # --------------------------------------------------------------------------- #
-# Niveles y umbrales (sección 6). Backend los usa para las alertas.
+# Niveles y umbrales. Backend los usa para las alertas.
 # --------------------------------------------------------------------------- #
 UMBRAL_BAJA_OCUPACION = 0.60       # < 0.60 -> "baja ocupación / promoción"
 UMBRAL_OCUPACION_ELEVADA = 0.85    # >= 0.85 -> "alta demanda / ocupación elevada"

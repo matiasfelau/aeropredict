@@ -1,4 +1,4 @@
-"""Limpieza del archivo principal (reglas 1–10 de la sección 4 del brief).
+"""Limpieza del archivo principal (reglas 1 a 10).
 
 Cada regla que descarta filas se contabiliza para el reporte de calidad
 (regla 11). El orden importa: la columna `ruta` se construye DESPUÉS de la
@@ -16,7 +16,7 @@ from . import config, texto
 
 
 class EsquemaInvalido(Exception):
-    """El CSV de origen no tiene las columnas esperadas (sección 3)."""
+    """El CSV de origen no tiene las columnas esperadas."""
 
 
 # --------------------------------------------------------------------------- #

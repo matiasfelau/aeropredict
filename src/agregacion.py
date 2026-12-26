@@ -1,6 +1,6 @@
 """Agregación: de la base diaria limpia a los entregables 5.2, 5.3 y 5.4.
 
-Clave del factor mensual (sección 5.2): se calcula como
+Clave del factor mensual: se calcula como
 suma(pasajeros) / suma(asientos) SOBRE LOS TOTALES del mes, NO como promedio
 de los factores diarios.
 """

@@ -6,11 +6,10 @@ Tablas:
 - rutas: datos mensales por ruta
 - rutas_aerolinea: datos mensales por ruta + aerolínea
 - aeropuertos: catálogo de aeropuertos
-- reportes_calidad: metadatos de reportes generados
+- reportes_calidad: registro de cada carga de datos
 """
 
-from datetime import datetime
-from typing import Optional
+from datetime import UTC, datetime
 
 from sqlalchemy import (
     Column,
@@ -20,7 +19,6 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
-    Text,
     UniqueConstraint,
     Index,
     Boolean,
@@ -28,6 +26,11 @@ from sqlalchemy import (
 from sqlalchemy.orm import relationship
 
 from .database import Base
+
+
+def _ahora() -> datetime:
+    """Hora UTC sin zona, que es lo que guardan las columnas DateTime."""
+    return datetime.now(UTC).replace(tzinfo=None)
 
 
 class Usuario(Base):
@@ -40,7 +43,7 @@ class Usuario(Base):
     email = Column(String(255), unique=True, index=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
     activo = Column(Boolean, default=True)
-    creado_en = Column(DateTime, default=datetime.utcnow)
+    creado_en = Column(DateTime, default=_ahora)
 
 
 class Ruta(Base):
@@ -61,8 +64,8 @@ class Ruta(Base):
     asientos = Column(Integer, nullable=False)
     vuelos = Column(Integer, nullable=False)
     factor_ocupacion = Column(Float, nullable=False)
-    creado_en = Column(DateTime, default=datetime.utcnow)
-    actualizado_en = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    creado_en = Column(DateTime, default=_ahora)
+    actualizado_en = Column(DateTime, default=_ahora, onupdate=_ahora)
 
     # Relaciones
     rutas_aerolinea = relationship("RutaAerolinea", back_populates="ruta", cascade="all, delete-orphan")
@@ -89,8 +92,8 @@ class RutaAerolinea(Base):
     asientos = Column(Integer, nullable=False)
     vuelos = Column(Integer, nullable=False)
     factor_ocupacion = Column(Float, nullable=False)
-    creado_en = Column(DateTime, default=datetime.utcnow)
-    actualizado_en = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    creado_en = Column(DateTime, default=_ahora)
+    actualizado_en = Column(DateTime, default=_ahora, onupdate=_ahora)
 
     # Relaciones
     ruta = relationship("Ruta", back_populates="rutas_aerolinea")
@@ -116,8 +119,8 @@ class Aeropuerto(Base):
     pais = Column(String(100), nullable=False, default="Argentina")
     latitud = Column(Float, nullable=True)
     longitud = Column(Float, nullable=True)
-    creado_en = Column(DateTime, default=datetime.utcnow)
-    actualizado_en = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    creado_en = Column(DateTime, default=_ahora)
+    actualizado_en = Column(DateTime, default=_ahora, onupdate=_ahora)
 
     # Índices
     __table_args__ = (
@@ -127,20 +130,18 @@ class Aeropuerto(Base):
 
 
 class ReporteCalidad(Base):
-    """Tabla de metadatos de reportes de calidad generados por el pipeline."""
+    """Registro de cada carga de datos."""
 
     __tablename__ = "reportes_calidad"
 
     id = Column(Integer, primary_key=True, index=True)
-    fecha_generacion = Column(DateTime, nullable=False)
+    fecha_generacion = Column(DateTime, default=_ahora, nullable=False)
     total_registros = Column(Integer, nullable=False)
-    total_descartados = Column(Integer, nullable=False)
-    descartes_por_regla = Column(Text, nullable=True)  # JSON serializado
     rutas_unicas = Column(Integer, nullable=False)
     aerolineas_unicas = Column(Integer, nullable=False)
     periodo_inicio = Column(Date, nullable=True)
     periodo_fin = Column(Date, nullable=True)
-    creado_en = Column(DateTime, default=datetime.utcnow)
+    creado_en = Column(DateTime, default=_ahora)
 
     __table_args__ = (
         Index("ix_reportes_calidad_fecha", "fecha_generacion"),

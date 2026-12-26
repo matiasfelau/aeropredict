@@ -6,10 +6,10 @@ Endpoints:
 - GET /admin/last-sync — metadata del último sync
 """
 
+from datetime import UTC, datetime
 from typing import Annotated
-from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,7 @@ router = APIRouter()
 
 
 @router.post("/reload-data", response_model=DataLoadResponse)
-async def reload_data(
+def reload_data(
     db: Annotated[Session, Depends(get_db)],
     current_usuario: Annotated[Usuario, Depends(get_current_usuario)],
 ):
@@ -35,27 +35,11 @@ async def reload_data(
     Returns:
         DataLoadResponse con estadísticas de la carga
     """
-    try:
-        resultado = cargar_datos_desde_pipeline(db)
-
-        return DataLoadResponse(
-            exitoso=True,
-            timestamp=datetime.utcnow(),
-            rutas_nuevas=resultado["rutas_nuevas"],
-            rutas_actualizadas=resultado["rutas_actualizadas"],
-            aeropuertos_nuevos=resultado["aeropuertos_nuevos"],
-            aeropuertos_actualizados=resultado["aeropuertos_actualizados"],
-            errores=resultado.get("errores", []),
-        )
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al cargar datos: {str(e)}",
-        )
+    return DataLoadResponse(timestamp=datetime.now(UTC), **cargar_datos_desde_pipeline(db))
 
 
 @router.get("/last-sync", response_model=SyncMetadataResponse)
-async def obtener_sync_metadata(
+def obtener_sync_metadata(
     db: Annotated[Session, Depends(get_db)],
     current_usuario: Annotated[Usuario, Depends(get_current_usuario)],
 ):
