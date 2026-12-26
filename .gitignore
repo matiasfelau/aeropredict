@@ -1,26 +1,23 @@
-# --- Datos ---
-# Crudos: pesados (cientos de MB), nunca al repo. Se bajan con src/descarga.py.
-data/raw/*
-# Intermedio pesado: se regenera con el pipeline.
+# Datos crudos e intermedios: pesan cientos de MB y se regeneran con el pipeline
+data/raw/
 *.parquet
 
-# --- Python ---
+# Modelo entrenado y base local
+models/
+*.db
+
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
 venv/
-env/
+.pytest_cache/
 .ipynb_checkpoints/
 
-# --- Entornos / secretos ---
+node_modules/
+dist/
+
 .env
-
-# --- Local de Claude Code ---
-.claude/settings.local.json
-.agents/
-skills-lock.json
-
-
-# --- Modelos de IA ---
-models/*.joblib
+*.log
+.idea/
+.vscode/
+.DS_Store
