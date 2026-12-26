@@ -1,26 +1,26 @@
-# Reporte de Rendimiento del Modelo de IA — AeroPredict
+# Métricas del modelo de demanda
 
-Este reporte contiene la evaluación del rendimiento del modelo predictivo entrenado para estimar la demanda de pasajeros en rutas aéreas argentinas.
+> Generado por `python -m src.ia.train_model`.
 
-## Detalles del Modelo
-* **Algoritmo:** `HistGradientBoostingRegressor` + `TargetEncoder` (scikit-learn Pipeline)
-* **Fecha de Entrenamiento:** 2026-06-16 00:46:56
-* **Registros de Entrenamiento:** 28,815
-* **Registros de Prueba (Validación Temporal):** 6,231
-* **Tiempo de Entrenamiento:** 429.4 segundos
-* **Features Utilizados:** `anio`, `mes`, `ruta`, `clasificacion_vuelo`, `asientos`, `vuelos`
+- **Modelo:** `HistGradientBoostingRegressor + TargetEncoder` (scikit-learn)
+- **Estima:** el factor de ocupación; los pasajeros son ese factor por los asientos ofrecidos
+- **Variables:** `anio`, `mes`, `ruta`, `clasificacion_vuelo`, `asientos`, `vuelos`
+- **Entrenamiento:** 28,815 registros hasta 2024, sin 2020-03 a 2021-06
+- **Prueba:** 6,231 registros posteriores
 
-## Métricas de Calidad de la Predicción
-Las siguientes métricas fueron calculadas utilizando un conjunto de validación de datos temporal (años 2025/2026), garantizando que el modelo sea evaluado con datos que no vio durante el entrenamiento:
+Las métricas se calculan en pasajeros por ruta y mes. La referencia es una regla sin
+modelo: los asientos ofrecidos por la ocupación histórica de la ruta.
 
-| Métrica | Significado | Valor |
-|---|---|---|
-| **MAE** | Error Absoluto Medio (desviación promedio de pasajeros por predicción) | **477.70 pasajeros** |
-| **RMSE** | Raíz del Error Cuadrático Medio (castiga errores más grandes) | **1,087.64 pasajeros** |
-| **MAPE** | Error Porcentual Absoluto Medio | **75.44%** |
-| **R²** | Coeficiente de Determinación (varianza explicada por el modelo) | **0.9915** |
+| Métrica | Modelo | Referencia |
+|---|---:|---:|
+| Error absoluto medio (MAE) | 416.4 | 448.1 |
+| Raíz del error cuadrático medio (RMSE) | 879.2 | 935.9 |
+| Error porcentual medio (MAPE) | 35.6% | 32.9% |
+| R² | 0.9944 | 0.9937 |
 
-## Análisis del Rendimiento
-1. **Poder Predictivo Excepcional:** Un coeficiente de determinación R² superior a 0.90 indica que el modelo explica el comportamiento de la demanda en más del 90%, capturando las diferencias estacionales por mes y de capacidad por asientos.
-2. **Margen de Error (MAPE):** Un MAPE bajo demuestra una precisión sólida para la gran mayoría de las rutas y clasificaciones regulares de vuelos.
-3. **Manejo de Pandemia:** Al haber excluido el período de marzo de 2020 a junio de 2021, el modelo ignora la caída anómala de viajes por COVID-19, lo que evita que subestime la demanda futura real.
+## Cómo leerlas
+
+- El R² es alto también en la referencia: los asientos ofrecidos ya explican casi todo el
+  volumen. Lo que aporta el modelo es la diferencia entre las dos columnas.
+- El MAPE lo dominan las rutas con pocos pasajeros por mes, donde un error chico en
+  cantidad es grande en porcentaje.

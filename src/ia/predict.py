@@ -1,205 +1,100 @@
-"""
-Clase predictora para el modelo de demanda de AeroPredict.
+"""Predicción de demanda y ocupación para una ruta y un mes."""
 
-Carga el pipeline guardado (TargetEncoder + HistGradientBoostingRegressor)
-y realiza predicciones de pasajeros y factor de ocupación con reglas de negocio.
-"""
+from __future__ import annotations
 
-import json
-import os
-from pathlib import Path
-from typing import Dict, Any, Optional
+from functools import lru_cache
+from typing import Any
+
 import joblib
-import pandas as pd
 import numpy as np
-from sqlalchemy.orm import Session
+import pandas as pd
+from sklearn.pipeline import Pipeline
 from sqlalchemy import func
+from sqlalchemy.orm import Session
 
+from src.backend.config import settings
 from src.backend.models import Ruta
+from src.ia.train_model import MODEL_PATH, VARIABLES, entrenar, estimar_pasajeros
 
-# Definir la ruta del modelo y metadatos
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-MODEL_PATH = BASE_DIR / "models" / "demand_model.joblib"
-METADATA_PATH = BASE_DIR / "models" / "model_metadata.json"
+# Valores para rutas sin historia cuando no se indican asientos ni vuelos.
+ASIENTOS_POR_DEFECTO = 3000
+VUELOS_POR_DEFECTO = 20
 
-class DemandPredictor:
-    """Clase para cargar el modelo de regresión y realizar predicciones."""
+RECOMENDACIONES = {
+    "Baja": ("Baja ocupación", "Evaluar promociones o revisar la frecuencia de vuelos."),
+    "Media": ("Ocupación normal", "Mantener las frecuencias actuales y monitorear la evolución."),
+    "Alta": (
+        "Alta demanda esperada",
+        "Monitorear la disponibilidad o evaluar un refuerzo de la oferta de asientos.",
+    ),
+}
 
-    def __init__(self):
-        self.model = None
-        self.metadata = None
-        self._load_model()
 
-    def _load_model(self):
-        """Carga el modelo joblib y su archivo de metadatos asociado."""
-        # 1. Descargar de Hugging Face si no existe localmente
-        if not MODEL_PATH.exists() or not METADATA_PATH.exists():
-            print("El modelo o metadatos no existen localmente. Intentando descargar de Hugging Face...")
-            try:
-                from huggingface_hub import hf_hub_download
-                from src.backend.config import settings
-                import shutil
-                
-                os.makedirs(os.path.dirname(MODEL_PATH), exist_ok=True)
-                
-                if not MODEL_PATH.exists():
-                    descargado_model = hf_hub_download(
-                        repo_id=settings.HF_MODEL_REPO_ID,
-                        filename="demand_model.joblib"
-                    )
-                    shutil.copy(descargado_model, MODEL_PATH)
-                    print(f"Modelo descargado de Hugging Face y guardado en {MODEL_PATH}")
-                
-                if not METADATA_PATH.exists():
-                    descargado_meta = hf_hub_download(
-                        repo_id=settings.HF_MODEL_REPO_ID,
-                        filename="model_metadata.json"
-                    )
-                    shutil.copy(descargado_meta, METADATA_PATH)
-                    print(f"Metadatos descargados de Hugging Face y guardados en {METADATA_PATH}")
-            except Exception as e:
-                print(f"No se pudo descargar el modelo de Hugging Face: {e}. Se intentara usar el archivo local.")
+@lru_cache(maxsize=1)
+def obtener_modelo() -> tuple[Pipeline, dict]:
+    """Modelo guardado por ``train_model`` o, si no está, entrenado en el momento."""
+    if MODEL_PATH.exists():
+        guardado = joblib.load(MODEL_PATH)
+        return guardado["modelo"], guardado["metadatos"]
+    return entrenar()
 
-        # 2. Cargar archivo local
-        if MODEL_PATH.exists():
-            try:
-                self.model = joblib.load(MODEL_PATH)
-                print(f"Modelo cargado exitosamente desde {MODEL_PATH}")
-            except Exception as e:
-                print(f"Error al cargar el modelo joblib: {e}")
-        else:
-            print(f"Advertencia: El archivo del modelo no existe en {MODEL_PATH}")
 
-        if METADATA_PATH.exists():
-            try:
-                with open(METADATA_PATH, "r", encoding="utf-8") as f:
-                    self.metadata = json.load(f)
-                print("Metadatos del modelo cargados exitosamente.")
-            except Exception as e:
-                print(f"Error al cargar los metadatos del modelo: {e}")
+def predecir(
+    db: Session,
+    origen_localidad: str,
+    destino_localidad: str,
+    anio: int,
+    mes: int,
+    clasificacion_vuelo: str,
+    asientos: int | None = None,
+    vuelos: int | None = None,
+) -> dict[str, Any]:
+    """Estima pasajeros y ocupación. Lo que no se indique se toma del promedio histórico."""
+    ruta = f"{origen_localidad} - {destino_localidad}"
+    de_la_ruta = (Ruta.ruta == ruta, Ruta.clasificacion_vuelo == clasificacion_vuelo)
 
-    def predict(
-        self,
-        db: Session,
-        origen_localidad: str,
-        destino_localidad: str,
-        anio: int,
-        mes: int,
-        clasificacion_vuelo: str,
-        asientos: Optional[int] = None,
-        vuelos: Optional[int] = None
-    ) -> Dict[str, Any]:
-        """
-        Realiza la predicción de pasajeros y calcula el factor de ocupación estimado.
-        
-        Si no se especifican asientos o vuelos, busca promedios históricos en la base de datos.
-        """
-        if self.model is None:
-            # Reintentar cargar el modelo si no estaba cargado
-            self._load_model()
-            if self.model is None:
-                raise ValueError("El modelo de prediccion no esta cargado.")
+    if asientos is None or vuelos is None:
+        promedio = db.query(func.avg(Ruta.asientos), func.avg(Ruta.vuelos)).filter(*de_la_ruta).one()
+        asientos_medios, vuelos_medios = promedio
+        if asientos is None:
+            asientos = round(asientos_medios or ASIENTOS_POR_DEFECTO)
+        if vuelos is None:
+            vuelos = round(vuelos_medios or VUELOS_POR_DEFECTO)
 
-        ruta = f"{origen_localidad} - {destino_localidad}"
+    modelo, _ = obtener_modelo()
+    entrada = pd.DataFrame(
+        [[anio, mes, ruta, clasificacion_vuelo, asientos, vuelos]], columns=VARIABLES
+    )
+    pasajeros = round(float(estimar_pasajeros(modelo, entrada).iloc[0]))
+    ocupacion = pasajeros / asientos if asientos else 0.0
 
-        # 1. Obtener valores por defecto si no son provistos por el usuario
-        if asientos is None or vuelos is None:
-            # Consultar promedios históricos en la base de datos para esta ruta y tipo de vuelo
-            result = db.query(
-                func.avg(Ruta.asientos),
-                func.avg(Ruta.vuelos)
-            ).filter(
-                Ruta.ruta == ruta,
-                Ruta.clasificacion_vuelo == clasificacion_vuelo
-            ).first()
+    if ocupacion < settings.UMBRAL_BAJA_OCUPACION:
+        nivel_ocupacion = "Baja"
+    elif ocupacion < settings.UMBRAL_OCUPACION_ELEVADA:
+        nivel_ocupacion = "Media"
+    else:
+        nivel_ocupacion = "Alta"
+    alerta, recomendacion = RECOMENDACIONES[nivel_ocupacion]
 
-            hist_asientos, hist_vuelos = result if result else (None, None)
+    return {
+        "ruta": ruta,
+        "pasajeros_predichos": pasajeros,
+        "asientos": asientos,
+        "ocupacion_predicha": round(ocupacion, 4),
+        "nivel_demanda": _nivel_demanda(db, pasajeros, de_la_ruta, clasificacion_vuelo),
+        "nivel_ocupacion": nivel_ocupacion,
+        "alerta": alerta,
+        "recomendacion": recomendacion,
+    }
 
-            if asientos is None:
-                asientos = int(round(hist_asientos)) if hist_asientos is not None else 3000
-            if vuelos is None:
-                vuelos = int(round(hist_vuelos)) if hist_vuelos is not None else 20
 
-        # 2. Formatear la entrada para el pipeline
-        # Debe contener exactamente las columnas usadas en el entrenamiento
-        input_data = pd.DataFrame([{
-            "anio": anio,
-            "mes": mes,
-            "ruta": ruta,
-            "clasificacion_vuelo": clasificacion_vuelo,
-            "asientos": asientos,
-            "vuelos": vuelos
-        }])
+def _nivel_demanda(db: Session, pasajeros: int, de_la_ruta: tuple, clasificacion: str) -> str:
+    """Compara con los terciles de la ruta o, si tiene poca historia, de su clasificación."""
+    historia = db.query(Ruta.pasajeros).filter(*de_la_ruta).all()
+    if len(historia) < 5:
+        historia = db.query(Ruta.pasajeros).filter(Ruta.clasificacion_vuelo == clasificacion).all()
 
-        # 3. Realizar predicción
-        pred_pax = self.model.predict(input_data)[0]
-        # Impedir predicciones negativas de pasajeros
-        pred_pax = max(0, int(round(pred_pax)))
-
-        # 4. Calcular factor de ocupación estimado
-        factor_ocupacion = pred_pax / asientos if asientos > 0 else 0.0
-        # Imponer el límite superior de 1.05 conforme al negocio
-        factor_ocupacion = min(1.05, factor_ocupacion)
-
-        # 5. Determinar el nivel de demanda y ocupación
-        # Obtenemos los pasajeros históricos de la ruta para calcular los percentiles terciles (33.3% y 66.7%)
-        hist_pax_list = [
-            r[0] for r in db.query(Ruta.pasajeros).filter(
-                Ruta.ruta == ruta,
-                Ruta.clasificacion_vuelo == clasificacion_vuelo
-            ).all()
-        ]
-
-        if len(hist_pax_list) >= 5:
-            # Criterio percentil local
-            p33 = np.percentile(hist_pax_list, 33.3)
-            p67 = np.percentile(hist_pax_list, 66.7)
-        else:
-            # Fallback: percentil general de la misma clasificacion_vuelo
-            gen_pax_list = [
-                r[0] for r in db.query(Ruta.pasajeros).filter(
-                    Ruta.clasificacion_vuelo == clasificacion_vuelo
-                ).all()
-            ]
-            if len(gen_pax_list) >= 10:
-                p33 = np.percentile(gen_pax_list, 33.3)
-                p67 = np.percentile(gen_pax_list, 66.7)
-            else:
-                p33 = 1000.0
-                p67 = 5000.0
-
-        if pred_pax < p33:
-            nivel_demanda = "Baja"
-        elif pred_pax < p67:
-            nivel_demanda = "Media"
-        else:
-            nivel_demanda = "Alta"
-
-        # Nivel de ocupación y recomendaciones basadas en umbrales de config.py
-        if factor_ocupacion < 0.60:
-            nivel_ocupacion = "Baja"
-            alerta = "Baja ocupacion"
-            recomendacion = "Evaluar promociones o revisar frecuencia de vuelos."
-        elif factor_ocupacion < 0.85:
-            nivel_ocupacion = "Media"
-            alerta = "Ocupacion normal"
-            recomendacion = "Mantener frecuencias actuales y monitorear evolucion."
-        else:
-            nivel_ocupacion = "Alta"
-            alerta = "Alta demanda esperada"
-            recomendacion = "Monitorear disponibilidad o evaluar refuerzo de oferta de asientos."
-
-        return {
-            "ruta": ruta,
-            "pasajeros_predichos": pred_pax,
-            "asientos": asientos,
-            "vuelos": vuelos,
-            "ocupacion_predicha": float(round(factor_ocupacion, 4)),
-            "nivel_demanda": nivel_demanda,
-            "nivel_ocupacion": nivel_ocupacion,
-            "alerta": alerta,
-            "recomendacion": recomendacion
-        }
-
-# Instancia global para ser importada en el backend
-predictor = DemandPredictor()
+    bajo, alto = np.percentile(historia, [33.3, 66.7]) if len(historia) >= 5 else (1000, 5000)
+    if pasajeros < bajo:
+        return "Baja"
+    return "Media" if pasajeros < alto else "Alta"

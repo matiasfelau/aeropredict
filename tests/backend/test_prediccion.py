@@ -117,8 +117,9 @@ def test_obtener_metricas_modelo(client):
     assert "modelo" in data
     assert "mae" in data
     assert "rmse" in data
-    assert "r2" in data
     assert "mape" in data
+    assert data["r2"] > 0.99
+    assert data["mae"] < data["referencia"]["mae"]
     assert isinstance(data["variables_usadas"], list)
 
 
@@ -145,3 +146,18 @@ def test_predecir_demanda_validation_errors(client):
     }
     response = client.post("/api/prediccion/demanda", json=payload_invalid_month)
     assert response.status_code == 422
+
+
+def test_ocupacion_nunca_supera_los_asientos(client):
+    """Test: los pasajeros estimados entran en los asientos ofrecidos, también si son cero."""
+    payload = {
+        "origen_localidad": "Ciudad de Buenos Aires",
+        "destino_localidad": "Córdoba",
+        "anio": 2026,
+        "mes": 7,
+        "clasificacion_vuelo": "cabotaje",
+        "vuelos": 10,
+    }
+    for asientos in (0, 1, 1800):
+        data = client.post("/api/prediccion/ocupacion", json={**payload, "asientos": asientos}).json()
+        assert 0 <= data["pasajeros_predichos"] <= asientos
