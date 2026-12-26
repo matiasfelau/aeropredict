@@ -1,0 +1,23 @@
+# Datos crudos e intermedios: pesan cientos de MB y se regeneran con el pipeline
+data/raw/
+*.parquet
+
+# Modelo entrenado y base local
+models/
+*.db
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+node_modules/
+dist/
+
+.env
+*.log
+.idea/
+.vscode/
+.DS_Store

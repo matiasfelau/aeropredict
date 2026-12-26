@@ -1,0 +1,5 @@
+**
+!requirements.txt
+!src
+!data/processed/*.csv
+**/__pycache__
