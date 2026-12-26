@@ -1,28 +1,19 @@
-FROM python:3.11-slim
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
-# Instalar dependencias del sistema
-RUN apt-get update && apt-get install -y \
-    gcc \
-    postgresql-client \
-    && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Copiar requirements
-COPY requirements.txt requirements-backend.txt ./
+COPY src ./src
+COPY data/processed ./data/processed
+RUN mkdir reports && python -m src.ia.train_model
 
-# Instalar dependencias Python
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-backend.txt
+USER nobody
 
-# Copiar código
-COPY . .
-
-# Exponer puerto
 EXPOSE 8000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
-
-# Comando por defecto
 CMD ["python", "-m", "uvicorn", "src.backend.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,96 +1,104 @@
-# AeroPredict Argentina — Módulo de DATOS
+# AeroPredict Argentina
 
-Pipeline que toma la base de Conectividad Aérea (datos.yvera.gob.ar), la limpia
-y entrega bases listas para que **backend responda todos los endpoints sin
-transformaciones adicionales** y para entrenar el **modelo de predicción**.
+Análisis de la conectividad aérea argentina entre 2017 y 2026: un pipeline que limpia más de un millón de registros públicos, un modelo que estima la demanda de cada ruta, una API y un panel web.
 
-## Setup
+> **In English:** Argentine air traffic analytics built on open government data. A pandas pipeline cleans over one million records, a scikit-learn model estimates monthly demand per route, and a FastAPI and PostgreSQL backend serves a React dashboard. The whole stack starts with one Docker Compose command.
+
+![Panel principal: rutas con más pasajeros y alertas de ocupación](docs/dashboard.png)
+
+## Qué permite ver
+
+- Rutas por mes, con pasajeros, asientos, vuelos, factor de ocupación y desglose por aerolínea.
+- Rankings por mes o por año, evolución de una ruta y participación de cada aerolínea.
+- Alertas de las rutas que en el último mes quedaron con ocupación baja o elevada.
+- Estimación de pasajeros y de ocupación para una ruta y un mes futuros, desde la API.
+
+![Evolución de pasajeros y ocupación de una ruta en 60 meses](docs/tendencias.png)
+
+## Cómo está hecho
+
+```mermaid
+flowchart LR
+    fuente["Datos abiertos<br/>datos.yvera.gob.ar"] --> pipeline["Pipeline<br/>src/"]
+    pipeline --> csv["Bases mensuales<br/>data/processed/"]
+    csv --> modelo["Modelo de demanda<br/>src/ia/"]
+    csv --> api["API FastAPI<br/>src/backend/"]
+    modelo --> api
+    api <--> db[("PostgreSQL")]
+    api --> web["Panel React<br/>frontend/"]
+```
+
+- **Datos:** pandas. El proceso y las decisiones están en [docs/datos.md](docs/datos.md).
+- **Modelo:** scikit-learn, `HistGradientBoostingRegressor` con `TargetEncoder` para las más de mil rutas.
+- **API:** FastAPI, SQLAlchemy y JWT para la sección de administración.
+- **Panel:** React, TypeScript, Vite y Recharts.
+
+## Cómo correrlo
 
 ```bash
-python -m venv .venv
-.venv\Scripts\activate        # Windows (PowerShell)
+docker compose up --build
+```
+
+La primera vez entrena el modelo y carga los datos, que ya vienen procesados en el repositorio.
+
+| Servicio | Dirección |
+|---|---|
+| Panel | <http://localhost:3000> |
+| API y su documentación interactiva | <http://localhost:8000/docs> |
+
+El usuario de administración es `admin` con clave `admin123`, y se cambia con la variable `ADMIN_PASSWORD`. Los puertos se publican solo en la propia máquina.
+
+<details>
+<summary>Sin Docker</summary>
+
+Hace falta Python 3.12 o posterior y Node.js 22. Sin configurar una base usa un archivo SQLite.
+
+```bash
 pip install -r requirements.txt
+python -m uvicorn src.backend.main:app
 ```
-
-## Correr el pipeline
 
 ```bash
-python -m src.descarga        # baja los CSV de origen a data/raw/ (una vez, cientos de MB)
-python -m src.pipeline        # limpia + agrega + reporte (descarga si falta)
-python -m src.pipeline --no-descarga   # si ya bajaste los datos
+cd frontend
+npm ci
+npm run dev
 ```
 
-Salidas en `data/processed/` y `reports/`.
+Las variables disponibles están en [`.env.example`](.env.example).
 
-## Estructura
+</details>
 
+## El modelo
+
+Estima el factor de ocupación de una ruta en un mes; multiplicado por los asientos ofrecidos da los pasajeros. Se entrena con los datos hasta 2024, sin los meses de la pandemia, y se evalúa con los de 2025 y 2026, que no vio.
+
+| | Modelo | Regla simple |
+|---|---:|---:|
+| Error absoluto medio, en pasajeros por ruta y mes | 416 | 448 |
+| R² | 0,9944 | 0,9937 |
+
+La regla simple es multiplicar los asientos por la ocupación histórica de la ruta. Que esté tan cerca muestra que la oferta de asientos ya explica casi todo el volumen: el modelo reduce el error en un 7 %. El detalle está en [reports/ia_model_metrics.md](reports/ia_model_metrics.md) y se regenera con `python -m src.ia.train_model`.
+
+Ejemplo de consulta:
+
+```bash
+curl -X POST http://localhost:8000/api/prediccion/ocupacion \
+  -H "Content-Type: application/json" \
+  -d '{"origen_localidad": "Ciudad de Buenos Aires", "destino_localidad": "San Carlos de Bariloche",
+       "anio": 2026, "mes": 7, "clasificacion_vuelo": "cabotaje"}'
 ```
-src/
-├── config.py       # URLs, nombres de columnas, umbrales (única fuente de verdad)
-├── texto.py        # normalización compartida (joins base <-> aeropuertos)
-├── descarga.py     # descarga con caché local
-├── limpieza.py     # reglas 1–10 + acumulación de stats de calidad
-├── agregacion.py   # bases mensuales (5.2/5.3) + aeropuertos (5.4)
-├── reporte.py      # reports/calidad_datos.md (regla 11)
-└── pipeline.py     # python -m src.pipeline corre todo
+
+## Pruebas
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-## Entregables
+## Alcance
 
-| Archivo | Qué es |
-|---|---|
-| `data/processed/base_limpia_diaria.parquet` | Base diaria limpia + `anio`, `mes`, `ruta`, `factor_ocupacion`. |
-| `data/processed/base_mensual_ruta.csv` | **Principal.** Una fila por (anio, mes, ruta, clasificación). Base de endpoints + tabla de entrenamiento. |
-| `data/processed/base_mensual_ruta_aerolinea.csv` | Igual + aerolínea en la clave (opcional). |
-| `data/processed/aeropuertos_limpio.csv` | Aeropuertos geolocalizados, normalizados con el mismo criterio de texto. |
-| `reports/calidad_datos.md` | Reporte de calidad (filas descartadas por regla, nulos, rangos, conteos). |
+- La predicción está disponible en la API, pero el panel no tiene una pantalla para usarla.
+- Para estimar un mes hay que suponer cuántos asientos se van a ofrecer; si no se indican, se toma el promedio histórico de la ruta.
+- Los datos llegan hasta abril de 2026. Para sumar meses hay que correr el pipeline y usar «Recargar datos» en la administración.
 
-## Contrato de datos (entregables → endpoints de backend)
-
-| Endpoint | Se resuelve con |
-|---|---|
-| `GET /api/resumen` | agregación total de `base_mensual_ruta.csv` |
-| `GET /api/evolucion-pasajeros` | group by anio+mes sobre `base_mensual_ruta.csv` |
-| `GET /api/rutas/top?limite=N` | `base_mensual_ruta.csv` ordenada por pasajeros |
-| `GET /api/rutas/ocupacion` | `base_mensual_ruta.csv` (factor ya calculado) |
-| `GET /api/rutas/baja-ocupacion?umbral=0.60` | `base_mensual_ruta.csv` + umbral |
-| `GET /api/alertas` | `base_mensual_ruta.csv` + reglas de umbrales |
-| `POST /api/prediccion/*` | modelo entrenado sobre `base_mensual_ruta.csv` |
-| `GET /api/aeropuertos` | `aeropuertos_limpio.csv` |
-
-## Umbrales (en `src/config.py`)
-
-- Baja ocupación: `factor_ocupacion < 0.60`
-- Ocupación elevada: `factor_ocupacion >= 0.85`
-- Nivel de demanda: terciles de pasajeros mensuales **dentro de cada ruta**.
-- Ruta turística con crecimiento: var. interanual > +20% sostenida 3 meses.
-
-## Decisiones clave
-
-- `factor_ocupacion` mensual = `suma(pasajeros) / suma(asientos)` sobre totales del mes (no promedio de factores diarios).
-- Direccionalidad: "A - B" ≠ "B - A" (rutas distintas).
-- `ruta` se construye **después** de normalizar texto.
-- Dataset de modelado: solo `clase_vuelo = regular`.
-- Quiebre 2020–2021 (pandemia): tratarlo aparte en el modelo (ver nota para IA).
-
-## Hallazgos del EDA (Día 1, confirmado contra los datos reales)
-
-Datos: **1.048.043 filas**, rango **2017-01-01 → 2026-04-30**.
-
-- **Esquema:** están las 15 columnas esperadas + 4 extra útiles que el brief no listaba: `origen_oaci`, `destino_oaci`, `origen_pais`, `destino_pais`.
-- **Calidad altísima:** las reglas 1, 3, 5, 6, 7 y 8 descartan **0 filas** (no hay fechas inválidas, aerolíneas vacías, asientos≤0, pasajeros negativos ni factor>1.05 — el máximo es 1.0). Solo la **regla 4** filtra 21.166 vuelos no-regulares.
-- **Join 5.2 ↔ 5.4 por localidad:** cierra con 0 mismatches para los 49 aeropuertos argentinos (criterio de aceptación #5 ✅). Además la base trae **código OACI** que matchea 100% con `aeropuertos.csv` → join alternativo más robusto disponible si backend lo prefiere.
-- **`San Fernando` (SADF)** aparece en 5.4 pero no en 5.2: sus únicos 8 vuelos son no-regulares → los filtra la regla 4. Pérdida explicable, no inesperada.
-- **`provincia` ~21% nula:** son rutas internacionales (localidades extranjeras sin provincia argentina). Esperado; no es columna clave.
-- Variantes de texto: la fuente ya viene consistente; `src/texto.ALIASES` quedó vacío (se completa si aparecen variantes en futuras actualizaciones mensuales).
-
-## Salida del último run
-
-| Entregable | Filas |
-|---|---|
-| `base_limpia_diaria.parquet` | 1.026.877 |
-| `base_mensual_ruta.csv` | 37.402 |
-| `base_mensual_ruta_aerolinea.csv` | 58.201 |
-| `aeropuertos_limpio.csv` | 49 |
-
-Control de suma: pasajeros diario = mensual = **224.770.277** (diferencia 0).
+Trabajo grupal de 2026 para Ingeniería en Informática, UADE.
