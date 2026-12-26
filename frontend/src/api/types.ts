@@ -117,7 +117,6 @@ export interface ReporteCalidad {
   id: number
   fecha_generacion: string
   total_registros: number
-  total_descartados: number
   rutas_unicas: number
   aerolineas_unicas: number
   periodo_inicio: string | null

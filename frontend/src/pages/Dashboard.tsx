@@ -22,7 +22,7 @@ export function Dashboard() {
 
   const rutas = useAsync(() => api.listarRutas(1, 0), [])
   const aeropuertos = useAsync(() => api.listarAeropuertos(1, 0), [])
-  const alertas = useAsync(() => api.alertas(500), [])
+  const alertas = useAsync(() => api.alertas(1000), [])
   const topRutas = useAsync(() => api.topRutas('anio', anio, undefined, 8), [anio])
 
   const totalAlertas = alertas.data?.length ?? null
@@ -61,13 +61,13 @@ export function Dashboard() {
           icon="🟢"
           label="Ocupación elevada"
           value={alertas.loading ? '…' : formatNumber(alertasElevadas)}
-          hint="Rutas por encima del umbral (≥ 85%)"
+          hint="Rutas con 85% o más en el último mes"
         />
         <StatCard
           icon="🔴"
           label="Ocupación baja"
           value={alertas.loading ? '…' : formatNumber(alertasBajas)}
-          hint="Rutas por debajo del umbral (< 60%)"
+          hint="Rutas con menos de 60% en el último mes"
         />
       </div>
 
@@ -129,8 +129,8 @@ export function Dashboard() {
         ) : (
           <>
             <p className="muted">
-              {formatNumber(totalAlertas ?? 0)} rutas requieren atención. Se muestran las 10
-              de menor ocupación.
+              {formatNumber(totalAlertas ?? 0)} rutas fuera de los umbrales en el último mes
+              cargado. Se muestran las 10 de menor ocupación.
             </p>
             <div className="table-wrap">
               <table className="table">

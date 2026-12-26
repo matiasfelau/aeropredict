@@ -10,7 +10,7 @@ type Filtro = 'todas' | 'baja' | 'elevada'
 export function Alertas() {
   const [filtro, setFiltro] = useState<Filtro>('todas')
 
-  const resultado = useAsync(() => api.alertas(500), [])
+  const resultado = useAsync(() => api.alertas(1000), [])
 
   const alertas = useMemo(() => {
     const data = resultado.data ?? []
@@ -39,7 +39,7 @@ export function Alertas() {
       >
         <p className="muted">
           Rutas con ocupación <strong>baja</strong> (&lt; 60%) o <strong>elevada</strong>{' '}
-          (≥ 85%), según los umbrales de negocio del pipeline.
+          (≥ 85%) en el último mes cargado.
         </p>
 
         {resultado.loading ? (

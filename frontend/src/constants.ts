@@ -1,6 +1,6 @@
 /** Constantes de dominio compartidas por las páginas. */
 
-// El dataset abarca 2017-01 → 2026-04 (ver README del módulo de datos).
+// El dataset abarca 2017-01 → 2026-04.
 const ANIO_INICIAL = 2017
 const ANIO_FINAL = 2026
 
@@ -25,7 +25,7 @@ export const MESES: { value: number; label: string }[] = [
 ]
 
 /** Año por defecto para los reportes (último con cobertura completa de meses). */
-export const ANIO_DEFECTO = 2024
+export const ANIO_DEFECTO = 2025
 
 /** Paleta usada en los gráficos. */
 export const CHART_COLORS = [

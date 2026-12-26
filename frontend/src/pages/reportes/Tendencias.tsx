@@ -50,7 +50,7 @@ export function Tendencias() {
               type="text"
               value={ruta}
               onChange={(e) => setRuta(e.target.value)}
-              placeholder="Ej: Buenos Aires - Bariloche"
+              placeholder="Ej: Ciudad de Buenos Aires - Córdoba"
             />
           </label>
           <label className="field">

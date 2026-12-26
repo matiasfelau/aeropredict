@@ -82,10 +82,6 @@ export function Admin() {
                   <div className="kv-value">{formatNumber(reporte.total_registros)}</div>
                 </div>
                 <div>
-                  <div className="kv-label">Descartados</div>
-                  <div className="kv-value">{formatNumber(reporte.total_descartados)}</div>
-                </div>
-                <div>
                   <div className="kv-label">Rutas únicas</div>
                   <div className="kv-value">{formatNumber(reporte.rutas_unicas)}</div>
                 </div>
